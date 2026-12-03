@@ -171,7 +171,7 @@ class ProcurementTest extends TestCase
         $this->assertSame(0, $s['products'][0]['stock'][0]);
     }
 
-    public function test_company_token_reads_balance_and_recharge_products_without_financial_requests(): void
+    public function test_company_token_reads_all_product_types_without_financial_requests(): void
     {
         $this->fixture();
         config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
@@ -188,15 +188,70 @@ class ProcurementTest extends TestCase
         $this->assertSame('12500.250', $balance['balance']);
         $this->assertSame('500.000', $balance['reserved']);
         $catalog = $service->catalog('topup');
-        $this->assertCount(2, $catalog['offers']);
+        $this->assertCount(3, $catalog['offers']);
         $this->assertSame('asiacell-5000', $catalog['offers'][0]['providerId']);
         $this->assertSame('5000.000', $catalog['offers'][0]['amount']);
         $this->assertSame('4750.000', $catalog['offers'][0]['cost']);
         $this->assertTrue($catalog['offers'][0]['available']);
         $this->assertFalse($catalog['offers'][1]['available']);
+        $this->assertSame('bundle', $catalog['offers'][2]['type']);
+        $this->assertNull($catalog['offers'][2]['cost']);
+        $this->assertFalse($catalog['offers'][2]['available']);
+        $this->assertSame(3, $catalog['coverage']['received']);
+        $this->assertSame(3, $catalog['coverage']['displayed']);
+        $this->assertSame(0, $catalog['coverage']['excluded']);
         Http::assertSentCount(2);
         Http::assertSent(fn ($r) => $r->hasHeader('Authorization', 'Bearer fixture-company') && $r->hasHeader('Accept', 'application/json') && ! $r->hasHeader('x-api-key'));
         Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+    }
+
+    public function test_company_catalog_follows_all_pages_and_preserves_non_recharge_metadata(): void
+    {
+        $this->fixture();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
+        Http::fake([
+            'masal-iq.com/api/v1/products?page=2' => Http::response(['data' => [['id' => 'x', 'type' => 'gift_card', 'title' => 'Store card', 'price' => 9000, 'purchasable' => true, 'image' => '/card.png']], 'meta' => ['current_page' => 2, 'last_page' => 2, 'total' => 2]]),
+            'masal-iq.com/api/v1/products' => Http::response(['data' => [['id' => 'x', 'type' => 'bundle', 'name' => 'Data bundle', 'price' => 5000, 'purchasable' => false]], 'meta' => ['current_page' => 1, 'last_page' => 2, 'total' => 2], 'links' => ['next' => 'https://masal-iq.com/api/v1/products?page=2']]),
+        ]);
+        $catalog = app(DigitalProviders::class)->catalog('topup');
+        $this->assertCount(2, $catalog['offers']);
+        $this->assertSame('gift_card', $catalog['offers'][1]['type']);
+        $this->assertSame(['https://masal-iq.com/card.png'], $catalog['offers'][1]['images']);
+        $this->assertTrue($catalog['offers'][1]['available']);
+        $this->assertSame(2, $catalog['coverage']['pages']);
+        $this->assertSame(['bundle' => 1, 'gift_card' => 1], $catalog['coverage']['types']);
+        Http::assertSentCount(2);
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+    }
+
+    public function test_incomplete_company_catalog_does_not_replace_previous_snapshot(): void
+    {
+        $this->fixture();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
+        DB::table('digital_catalog')->insert(['connection' => 'topup', 'snapshot' => '{"offers":[],"hash":"preserved"}', 'synced' => time()]);
+        Http::fake(['*' => Http::response(['data' => [], 'meta' => ['total' => 10]])]);
+        try {
+            app(DigitalProviders::class)->catalog('topup');
+            $this->fail('Partial catalog must be refused.');
+        } catch (\App\Exceptions\ApiError $e) {
+            $this->assertSame(502, $e->status);
+        }
+        $this->assertSame('{"offers":[],"hash":"preserved"}', DB::table('digital_catalog')->value('snapshot'));
+    }
+
+    public function test_company_pagination_never_forwards_token_to_next_url(): void
+    {
+        $this->fixture();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
+        Http::fake(['*' => Http::response(['data' => [['id' => 'x']], 'links' => ['next' => 'https://example.com/api/v1/products?page=2']])]);
+        try {
+            app(DigitalProviders::class)->catalog('topup');
+            $this->fail('Untrusted pagination must be refused.');
+        } catch (\App\Exceptions\ApiError $e) {
+            $this->assertSame(502, $e->status);
+        }
+        Http::assertSentCount(1);
+        Http::assertNotSent(fn ($r) => ! str_starts_with($r->url(), 'https://masal-iq.com/'));
     }
 
     public function test_company_read_only_rollout_refuses_order_before_payment_reservation(): void

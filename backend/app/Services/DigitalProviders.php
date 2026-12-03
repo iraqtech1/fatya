@@ -241,12 +241,15 @@ class DigitalProviders
         }
         $raw = $this->read($provider, $provider === 'topup' ? '/api/v1/products' : '/vendor/catalog', $provider === 'topup' ? [] : ['provinceId' => $province]);
         $company = $provider === 'topup' && $this->settings('topup')['companyV1'];
+        if ($company) {
+            $raw = app(CompanyCatalogPages::class)->collect($raw, fn ($page) => $this->read('topup', '/api/v1/products', ['page' => $page]));
+        }
         $rows = $company ? ($raw['data'] ?? null) : ($provider === 'topup' ? ($raw['products'] ?? null) : ($raw['data'] ?? null));
         if (($provider === 'topup' && ! $company && ($raw['status'] ?? null) !== 'ok') || ! is_array($rows) || ! array_is_list($rows) || count($rows) > 5000) {
             throw new ApiError('رد كتالوج الشركة غير مفهوم', 502);
         }
         $pagination = $raw['meta']['pagination'] ?? $raw['pagination'] ?? [];
-        if (($raw['partial'] ?? false) === true || ($raw['complete'] ?? true) === false || (int) ($pagination['pageCount'] ?? 1) > 1 || ! empty($pagination['nextPage']) || ! empty($raw['links']['next'])) {
+        if (! $company && (($raw['partial'] ?? false) === true || ($raw['complete'] ?? true) === false || (int) ($pagination['pageCount'] ?? 1) > 1 || ! empty($pagination['nextPage']) || ! empty($raw['links']['next']))) {
             throw new ApiError('رد الكتالوج جزئي؛ حُفظ الكتالوج السابق دون إيقاف فئاته', 502);
         }
         $offers = [];
@@ -256,8 +259,8 @@ class DigitalProviders
             $excluded = $normalized['excluded_catalog'];
             $source = collect($rows)->keyBy(fn ($row) => ($row['type'] ?? '').':'.(string) ($row['id'] ?? $row['product_id'] ?? ''));
             foreach ($normalized['catalog'] as $row) {
-                $original = $source->get(($company ? 'recharge' : $row['type']).':'.$row['remote_id'], []);
-                $offers[] = ['providerId' => $row['remote_id'], 'title' => $row['remote_name'], 'type' => $row['type'], 'parentId' => isset($original['parent_id']) ? (string) $original['parent_id'] : null, 'cost' => StockOrders::money($row['cost']), 'costBasis' => 'catalog_snapshot', 'priceBasis' => 'vendor_price', 'available' => $company ? ($original['purchasable'] ?? null) === true : true, 'amount' => $company ? $row['amount'] : null, 'provinceId' => null, 'groupPath' => $row['group_path'], ...ProviderCatalogMetadata::read($original, (string) $this->settings('topup')['base'])];
+                $original = $source->get(($company ? $row['provider_type'] : $row['type']).':'.$row['remote_id'], []);
+                $offers[] = ['providerId' => $row['remote_id'], 'title' => $row['remote_name'], 'type' => $row['type'], 'parentId' => isset($original['parent_id']) ? (string) $original['parent_id'] : null, 'cost' => $row['cost'] === null ? null : StockOrders::money($row['cost']), 'costBasis' => 'catalog_snapshot', 'priceBasis' => 'vendor_price', 'available' => $company ? $row['available'] : true, 'providerType' => $company ? $row['provider_type'] : $row['type'], 'amount' => $company ? $row['amount'] : null, 'provinceId' => null, 'groupPath' => $row['group_path'], ...ProviderCatalogMetadata::read($original, (string) $this->settings('topup')['base'])];
                 $at = count($offers) - 1;
                 if (! $offers[$at]['images']) {
                     foreach (array_reverse($row['group_path']) as $parent) {
@@ -300,6 +303,9 @@ class DigitalProviders
         } unset($o);
         $subscriberProvinces = $provider === 'rabiaa' && collect($offers)->contains('type', 'premium') ? $this->provinces(true) : [];
         $snapshot = ['provider' => $provider, 'offers' => $offers, 'subscriberProvinces' => $subscriberProvinces, 'excluded' => $excluded, 'provinceId' => $province, 'syncedAt' => now()->toIso8601String()];
+        if ($company) {
+            $snapshot['coverage'] = ['received' => count($rows), 'displayed' => count($offers), 'excluded' => count($excluded), 'pages' => $raw['catalogPages'], 'types' => array_count_values(array_column($rows, 'type'))];
+        }
         $snapshot['hash'] = hash('sha256', Store::json($snapshot));
         if ($preview && $provider === 'topup') {
             return DB::transaction(function () use ($provider, $snapshot, $version, $raw, $lock) {
