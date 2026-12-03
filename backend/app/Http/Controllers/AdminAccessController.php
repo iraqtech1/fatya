@@ -24,6 +24,7 @@ class AdminAccessController extends Controller
             return $response;
         }
         $data = match ([$request->method(), $path]) {
+            ['POST', 'navigation/save'] => $access->saveNavigationOrder($b),
             ['GET', 'account'] => ['account' => $access->myProfile()],
             ['GET', 'catalog'] => ['groups' => $access::catalog(), 'access' => $access->current()],
             ['GET', 'roles'] => ['roles' => $access->roles()],

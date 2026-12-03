@@ -36,6 +36,29 @@ class AdminAccessTest extends TestCase
         $this->assertDatabaseCount('digital_refund_entries', 0);
     }
 
+    public function test_only_owner_can_save_sidebar_order_and_it_survives_a_new_session_read(): void
+    {
+        $ids = json_decode(file_get_contents(resource_path('admin-navigation.json')), true);
+        $order = array_reverse($ids);
+        $this->owner();
+        $before = app(Store::class)->read();
+        $this->postJson('/api/admin/access/navigation/save', ['order' => $order])->assertOk()->assertJsonPath('order.0', $order[0]);
+        $this->getJson('/api/admin/session')->assertOk()->assertJsonPath('access.navigationOrder', $order);
+        $after = app(Store::class)->read();
+        $this->assertSame($before['revision'] + 1, $after['revision']);
+        $this->assertSame($before['products'], $after['products']);
+        $this->assertSame($before['settings']['name'], $after['settings']['name']);
+        $this->postJson('/api/admin/access/navigation/save', ['order' => ['unknown']])->assertStatus(422);
+        $invalid = $ids;
+        $invalid[1] = $invalid[0];
+        $this->postJson('/api/admin/access/navigation/save', ['order' => $invalid])->assertStatus(422);
+        $employee = $this->employee([], true);
+        $this->asEmployee($employee);
+        $this->postJson('/api/admin/access/navigation/save', ['order' => $ids])->assertForbidden();
+        $this->getJson('/api/admin/session')->assertOk()->assertJsonMissingPath('access.navigationOrder');
+        $this->assertSame($order, app(AdminAccess::class)->navigationOrder());
+    }
+
     protected function beforeRefreshingDatabase(): void
     {
         if (DB::connection()->getDriverName() === 'sqlite') {

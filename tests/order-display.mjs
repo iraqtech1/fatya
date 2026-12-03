@@ -41,7 +41,7 @@ const section=reactive({value:'overview'});
 const count=computed(()=>rows.filter(o=>orderNeedsAttention(o,now)).length);
 async function render(){
  const warnings=[];
- const app=createSSRApp({components:Object.fromEntries(['MasalMark','Users','ChevronLeft','Layers'].map(name=>[name,{template:'<i/>'}])),setup:()=>({mobileMenu:false,routeHref:p=>p,visibleSections:[{id:'orders',name:'الطلبات والمبيعات',icon:'i'}],managerSections:[],sliderSections:[],section:section.value,go:()=>{},attentionCount:count.value,number:String}),template:sidebar});
+ const app=createSSRApp({components:Object.fromEntries(['MasalMark','Users','ChevronLeft','Layers','GripVertical'].map(name=>[name,{template:'<i/>'}])),setup:()=>({mobileMenu:false,routeHref:p=>p,ownerNavigation:{owner:{value:false},editing:{value:false},status:{value:''},dragging:{value:''}},navSections:[{id:'orders',name:'الطلبات والمبيعات',icon:'i'}],managerSections:[],sliderSections:[],section:section.value,go:()=>{},attentionCount:count.value,number:String}),template:sidebar});
  app.config.warnHandler=warning=>warnings.push(warning);
  const html=await renderToString(app);assert.deepEqual(warnings,[]);return html;
 }

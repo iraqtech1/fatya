@@ -33,7 +33,7 @@ class AdminAccess
         if (! ($session->staff_id ?? null)) {
             $profile = DB::table('admin_owner_profile')->where('id', 1)->first();
 
-            return ['id' => 'owner', 'name' => $profile->name ?? 'مالك النظام', 'username' => (string) config('fatya.admin_user'), 'owner' => true, 'unrestricted' => true, 'roleId' => null, 'roleName' => 'مالك النظام', 'permissions' => self::keys()];
+            return ['id' => 'owner', 'name' => $profile->name ?? 'مالك النظام', 'username' => (string) config('fatya.admin_user'), 'navigationOrder' => $this->navigationOrder(), 'owner' => true, 'unrestricted' => true, 'roleId' => null, 'roleName' => 'مالك النظام', 'permissions' => self::keys()];
         }
         $staff = DB::table('admin_staff')->where('id', $session->staff_id)->whereNull('deleted_at')->where('active', true)->first();
         $role = $staff ? DB::table('admin_roles')->where('id', $staff->role_id)->first() : null;
@@ -42,6 +42,32 @@ class AdminAccess
         }
 
         return ['id' => $staff->id, 'name' => $staff->name, 'username' => $staff->username, 'owner' => false, 'unrestricted' => (bool) $role->unrestricted, 'roleId' => $role->id, 'roleName' => $role->name, 'permissions' => $role->unrestricted ? self::keys() : array_values(array_intersect(self::keys(), json_decode($role->permissions, true)))];
+    }
+
+    public function navigationOrder(): array
+    {
+        $settings = json_decode(DB::table('store_meta')->where('id', 1)->value('settings'), true);
+        return array_values(array_intersect($settings['adminNavigationOrder'] ?? [], json_decode(file_get_contents(resource_path('admin-navigation.json')), true)));
+    }
+
+    public function saveNavigationOrder(array $body): array
+    {
+        if (! $this->current()['owner']) {
+            throw new ApiError('ترتيب الأقسام متاح لمالك النظام فقط', 403);
+        }
+        $ids = json_decode(file_get_contents(resource_path('admin-navigation.json')), true);
+        $order = $body['order'] ?? null;
+        if (! is_array($order) || ! array_is_list($order) || count($order) !== count($ids) || array_filter($order, fn ($id) => ! is_string($id) || ! in_array($id, $ids, true)) || count(array_unique($order)) !== count($ids)) {
+            throw new ApiError('ترتيب الأقسام غير صحيح', 422);
+        }
+        return DB::transaction(function () use ($order) {
+            $meta = DB::table('store_meta')->where('id', 1)->lockForUpdate()->first();
+            $settings = json_decode($meta->settings, true, 512, JSON_THROW_ON_ERROR);
+            $settings['adminNavigationOrder'] = $order;
+            DB::table('store_meta')->where('id', 1)->update(['settings' => Store::json($settings), 'revision' => $meta->revision + 1]);
+            $this->audit('navigation_order', 'owner');
+            return ['order' => $order];
+        });
     }
 
     public function current(?Request $request = null): array

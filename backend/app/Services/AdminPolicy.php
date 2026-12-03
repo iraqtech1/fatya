@@ -17,6 +17,12 @@ class AdminPolicy
         if (in_array($path, ['session', 'logout', 'state'], true)) {
             return;
         }
+        if ($path === 'access/navigation/save' && $method === 'POST') {
+            if (! $this->access->current()['owner']) {
+                throw new ApiError('ترتيب الأقسام متاح لمالك النظام فقط', 403);
+            }
+            return;
+        }
         if (str_starts_with($path, 'access/')) {
             $permission = match ([$method, substr($path, 7)]) {
                 ['GET', 'catalog'] => null,
