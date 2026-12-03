@@ -54,3 +54,12 @@ imported.providerServices[0].images=['https://cdn.example.com/card.png'];
 imported.providerServices[0].serviceInfo=[{label:'duration_days',value:'7'}];
 assert.equal(serviceOffers(imported,'direct',false)[0].image,'https://cdn.example.com/card.png');
 assert.deepEqual(serviceOffers(imported,'direct',false)[0].serviceInfo,[{label:'duration_days',value:'7'}]);
+
+const browsing={...product,values:[],prices:[],stock:[],catalogOnly:true,providerServices:Array.from({length:58},(_,i)=>({id:'catalog:'+i,type:i<10?'topup':'bundle',title:'Service '+i,price:null,purchasable:false,catalogOnly:true}))};
+assert.equal(serviceOffers(browsing,'direct',false).length,10);
+assert.equal(serviceOffers(browsing,'bundles',false).length,48);
+assert.ok(serviceOffers(browsing,'direct',false).every(o=>o.price===null),'Unpriced catalog entries must never display as free');
+assert.throws(()=>buildAsiacellCheckout(browsing,{service:'bundles',index:0,recipient:'07700000000'},false));
+const {companyDenominations}=await import('../src/company-catalog.js');
+assert.equal(companyDenominations({products:[browsing]}).length,58,'All received cards and bundles remain browsable');
+console.log('All 58 catalog entries are browsable without invented prices or available checkouts.');

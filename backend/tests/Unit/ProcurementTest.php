@@ -254,6 +254,33 @@ class ProcurementTest extends TestCase
         Http::assertNotSent(fn ($r) => ! str_starts_with($r->url(), 'https://masal-iq.com/'));
     }
 
+    public function test_all_58_accepted_company_services_are_publicly_browsable_without_wholesale_prices_or_orders(): void
+    {
+        $this->fixture();
+        $offers = [];
+        for ($i = 0; $i < 58; $i++) {
+            $offers[] = ['providerId' => 'remote-'.$i, 'title' => 'Service '.$i, 'type' => $i < 10 ? 'topup' : 'bundle', 'available' => false, 'cost' => '4321.123', 'supplierDetails' => [['label' => 'private', 'value' => 'private-evidence']], 'images' => [], 'description' => 'Public description', 'groupPath' => [], 'serviceInfo' => []];
+        }
+        DB::table('digital_catalog')->insert(['connection' => 'topup', 'snapshot' => Store::json(['coverage' => ['received' => 58], 'offers' => $offers, 'encryptedSource' => 'private-encrypted-source']), 'synced' => time()]);
+        $before = DB::table('products')->count();
+        $state = $this->getJson('/api/state')->assertOk()->json();
+        $display = collect($state['products'])->firstWhere('catalogOnly', true);
+        $this->assertNotNull($display);
+        $this->assertCount(58, $display['providerServices']);
+        $this->assertCount(10, array_filter($display['providerServices'], fn ($o) => $o['type'] === 'topup'));
+        $this->assertCount(48, array_filter($display['providerServices'], fn ($o) => $o['type'] === 'bundle'));
+        foreach ($display['providerServices'] as $service) {
+            $this->assertNull($service['price']);
+            $this->assertFalse($service['purchasable']);
+            $this->assertArrayNotHasKey('cost', $service);
+            $this->assertArrayNotHasKey('supplierDetails', $service);
+        }
+        $this->assertStringNotContainsString('private-evidence', Store::json($state));
+        $this->assertStringNotContainsString('private-encrypted-source', Store::json($state));
+        $this->assertSame($before, DB::table('products')->count());
+        $this->assertDatabaseCount('order_fulfillments', 0);
+    }
+
     public function test_company_read_only_rollout_refuses_order_before_payment_reservation(): void
     {
         $s = $this->fixture();

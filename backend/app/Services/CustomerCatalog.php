@@ -29,5 +29,6 @@ class CustomerCatalog
         } unset($p);
         app(DigitalSales::class)->decorate($s);
         app(DigitalPublications::class)->decorate($s);
+        app(CompanyCatalogDisplay::class)->decorate($s);
     }
 }
