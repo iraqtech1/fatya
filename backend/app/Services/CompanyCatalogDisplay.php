@@ -14,6 +14,27 @@ class CompanyCatalogDisplay
         if (! isset($catalog['coverage'])) {
             return;
         }
+        foreach (DB::table('digital_publications')->where('connection', 'topup')->where('active', true)->get() as $link) {
+            $saved = json_decode($link->snapshot, true);
+            if (! ($saved['localCatalog'] ?? false)) {
+                continue;
+            }
+            foreach ($state['products'] as &$product) {
+                if ((string) $product['id'] !== $link->product_id) {
+                    continue;
+                }
+                $translations = [];
+                foreach ($product['translations'] ?? [] as $locale => $row) {
+                    $translations[$locale] = ['title' => $row['name'] ?? '', 'description' => $row['description'] ?? '', 'image' => $row['image'] ?? ''];
+                }
+                $price = $product['prices'][0] ?? 0;
+                $image = $product['denomImages'][0] ?? $product['image'] ?? '';
+                $product['providerServices'] = [['id' => $link->id, 'type' => $saved['type'], 'title' => $product['name'], 'description' => $product['tag'] ?? '', 'images' => $image ? [$image] : [], 'translations' => $translations, 'displayOrder' => $product['displayOrder'] ?? 0, 'serviceInfo' => [], 'groupPath' => [], 'price' => (float) $price > 0 ? StockOrders::money((string) $price) : null, 'purchasable' => false, 'catalogOnly' => true, 'payment' => 'Manual']];
+                $product['catalogOnly'] = true;
+                $product['values'] = $product['prices'] = $product['stock'] = $product['availability'] = [];
+            }
+            unset($product);
+        }
         // Existing publication controls continue to own explicitly published/hidden identities.
         $managed = DB::table('digital_publications')->where('connection', 'topup')->get()->mapWithKeys(function ($row) {
             $saved = json_decode($row->snapshot, true);

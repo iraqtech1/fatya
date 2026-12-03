@@ -63,3 +63,7 @@ assert.throws(()=>buildAsiacellCheckout(browsing,{service:'bundles',index:0,reci
 const {companyDenominations}=await import('../src/company-catalog.js');
 assert.equal(companyDenominations({products:[browsing]}).length,58,'All received cards and bundles remain browsable');
 console.log('All 58 catalog entries are browsable without invented prices or available checkouts.');
+
+const {packageCatalogGroups}=await import('../src/provider-package-groups.js');
+const grouped=packageCatalogGroups([{providerId:'1',type:'bundle',groupPath:[{remote_id:'free-social',name:'Free Social Packages'}]},{providerId:'2',type:'bundle',groupPath:[{remote_id:'free-social',name:'Free Social Packages'}]},{providerId:'3',type:'topup',groupPath:[{remote_id:'recharge',name:'شحن الرصيد'}]}]);
+assert.equal(grouped.length,2);assert.equal(grouped[0].rows.length,2);assert.equal(grouped[0].title,'Free Social Packages');

@@ -1,3 +1,5 @@
+import CompanyCatalog from './CompanyCatalog.js';
+import {useViewHistory} from './view-history.js';
 import {presentCategory} from './product-metadata.js';
 import {webSlideCards} from './web-slides.js';
 import {computed,ref,watch} from 'vue/dist/vue.esm-bundler.js';
@@ -20,10 +22,12 @@ const heroDecorations=[
 ].map(([x,y,size,angle],index)=>({icon:decorationIcons[index%decorationIcons.length],x,y,size,angle,duration:8+index%6,delay:-index*.7}));
 
 export default {
- components:{CardDeck,StorePreferences,Search,UserRound,ArrowLeft,ArrowUpLeft,ShoppingBag,Headphones,Grid2X2,StoreBrandMark,PagedList},
+ components:{CompanyCatalog,CardDeck,StorePreferences,Search,UserRound,ArrowLeft,ArrowUpLeft,ShoppingBag,Headphones,Grid2X2,StoreBrandMark,PagedList},
  props:{products:{type:Array,default:()=>[]},categories:{type:Array,default:()=>[]},session:Object,settings:Object,page:String,category:String,query:String,loading:Boolean,error:String},
  emits:['browse','select','navigate','auth','refresh'],
  setup(props,{emit}){
+  const companyBrowse=ref({});
+  useViewHistory('web-company-catalog',()=>({...companyBrowse.value}),value=>{companyBrowse.value=value||{};});
   const search=ref(props.query||''),sort=ref('default');
   watch(()=>props.query,value=>{search.value=value||'';});
   const browsing=computed(()=>['home','cards'].includes(props.page));
@@ -43,7 +47,7 @@ export default {
   function browse(category='الكل'){emit('browse',category,search.value);}
   function categoryData(c){return presentCategory(c,language.value);}
   const activeCategory=computed(()=>props.categories.find(c=>c.name===props.category));
-  return {webCardsVisible,activeCategory,categoryData,selectHero,connected,heroDecorations,t,language,denominations,routeHref,search,sort,browsing,showingHome,result,heroProducts,brands,number,browse};
+  return {companyBrowse,webCardsVisible,activeCategory,categoryData,selectHero,connected,heroDecorations,t,language,denominations,routeHref,search,sort,browsing,showingHome,result,heroProducts,brands,number,browse};
  },
  template:`<div class="web-premium" :dir="language==='en'?'ltr':'rtl'">
  <header class="web-header web-container">
@@ -58,7 +62,7 @@ export default {
   <div v-if="showingHome&&brands.length" class="web-brand-row" :aria-label="t('شركات البطاقات')"><span v-for="p in brands" :key="p.id">{{p.en}}</span></div>
   <section id="web-collection" class="web-collection" :aria-label="t('مجموعة البطاقات')"><div class="web-section-heading"><div><span class="web-kicker">THE COLLECTION</span><h2>{{showingHome?t('اختيارات فاتيا'):category==='الكل'?t('كل البطاقات'):activeCategory?.translations?categoryData(activeCategory).name:t(category)}}</h2><p v-if="!showingHome&&activeCategory&&categoryData(activeCategory).description" class="catalog-denom-description" dir="auto">{{categoryData(activeCategory).description}}</p><p v-if="query">{{t('نتائج البحث عن')}} «{{query}}»</p></div><label class="web-sort">{{t('ترتيب البطاقات')}}<select v-model="sort" :aria-label="t('ترتيب بطاقات الويب')"><option value="default">{{t('الترتيب الافتراضي')}}</option><option value="price">{{t('السعر من الأقل')}}</option><option value="name">{{t('حسب الاسم')}}</option></select></label></div>
    <p v-if="loading" class="web-feedback" role="status">{{t('جارٍ تحميل البطاقات…')}}</p><p v-if="error" class="web-feedback" role="alert">{{error}} <button @click="$emit('refresh')">{{t('إعادة المحاولة')}}</button></p>
-   <PagedList history-key="webstore-1" :items="result" :size="12" :reset-key="query+category+sort" v-slot="{items:rows}"><div class="web-products"><article v-for="p in rows" :key="p.id" class="web-product"><button class="web-product-art" @click="$emit('select',p)" :aria-label="t('تفاصيل')+' '+(p.translations?p.name:t(p.name))"><img :src="p.image" :alt="p.name" loading="lazy" width="1200" height="750"/></button><div class="web-product-heading"><h3>{{(p.translations?p.name:t(p.name))}}</h3><span>{{t(p.category)}} · {{connected&&!(p.availability||[]).some(Boolean)?t("نفد المخزون"):denominations(p.values.length)}}</span></div><div class="web-product-bottom"><span v-if="p.catalogOnly">غير متوفرة</span><span v-else><small>{{t('ابتداءً من')}}</small> <b>{{number(Math.min(...p.prices))}}</b> <small>{{t('د.ع')}}</small></span><button @click="$emit('select',p)">{{t('اختر الفئة')}}<ArrowUpLeft :size="16"/></button></div></article></div></PagedList>
+   <CompanyCatalog v-if="result.some(p=>p.companyCatalog)" v-model="companyBrowse" :products="result" :query="query" @categories="companyBrowse={}" @select="$emit('select',$event.product)"/><PagedList history-key="webstore-1" v-else :items="result" :size="12" :reset-key="query+category+sort" v-slot="{items:rows}"><div class="web-products"><article v-for="p in rows" :key="p.id" class="web-product"><button class="web-product-art" @click="$emit('select',p)" :aria-label="t('تفاصيل')+' '+(p.translations?p.name:t(p.name))"><img :src="p.image" :alt="p.name" loading="lazy" width="1200" height="750"/></button><div class="web-product-heading"><h3>{{(p.translations?p.name:t(p.name))}}</h3><span>{{t(p.category)}} · {{connected&&!(p.availability||[]).some(Boolean)?t("نفد المخزون"):denominations(p.values.length)}}</span></div><div class="web-product-bottom"><span v-if="p.catalogOnly">غير متوفرة</span><span v-else><small>{{t('ابتداءً من')}}</small> <b>{{number(Math.min(...p.prices))}}</b> <small>{{t('د.ع')}}</small></span><button @click="$emit('select',p)">{{t('اختر الفئة')}}<ArrowUpLeft :size="16"/></button></div></article></div></PagedList>
    <div v-if="!loading&&!error&&!result.length" class="web-empty"><Grid2X2 :size="32"/><h3>{{t('ما لقينا بطاقة بهالاسم')}}</h3><button class="web-primary" @click="search='';browse('الكل')">{{t('عرض كل البطاقات')}}</button></div>
   </section>
  </main>

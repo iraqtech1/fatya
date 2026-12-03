@@ -223,6 +223,9 @@ class DigitalPublications
         $configured = collect(app(DigitalProviders::class)->status())->firstWhere('id', 'topup')['configured'] ?? false;
         foreach (DB::table('digital_publications')->where('active', true)->get() as $r) {
             $saved = json_decode($r->snapshot, true);
+            if ($saved['localCatalog'] ?? false) {
+                continue;
+            }
             $o = $offers->get($saved['type'].':'.$r->provider_id);
             foreach ($s['products'] as &$p) {
                 if ((string) $p['id'] !== $r->product_id || ! $p['active']) {

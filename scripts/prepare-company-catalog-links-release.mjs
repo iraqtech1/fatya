@@ -1,0 +1,47 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+
+const release=path.resolve('../company-catalog-links-20261203');
+const hash=(value,kind='sha256')=>createHash(kind).update(value).digest('hex');
+async function live(name){const response=await fetch('https://fatyh.net/'+name,{cache:'no-store'});if(!response.ok)throw Error(name+': '+response.status);return response.text();}
+function once(source,before,after){if(source.split(before).length!==2)throw Error('Inspect live source before patching: '+before.slice(0,90));return source.replace(before,after);}
+const html=await live(''),mainPath=html.match(/src="([^" ]+\.js)"/)[1].replace(/^\//,'');
+let main=await live(mainPath);
+const previousMainHash=hash(main),dashboardName=main.match(/Dashboard-owner-navigation-[a-f0-9]+\.js/)[0];
+let dashboard=await live('assets/'+dashboardName);
+const previousDashboardHash=hash(dashboard);
+main=once(main,'Wf={components:{ApplicationNotice:rm,','Wf={components:{CompanyCatalog:qk,ApplicationNotice:rm,');
+main=once(main,'setup(e,{emit:t}){const n=Y(()=>am(e.settings)),i=F(e.query||""),s=F("default");','setup(e,{emit:t}){const companyBrowse=F({});ps("web-company-catalog",()=>({...companyBrowse.value}),value=>{companyBrowse.value=value||{}});const n=Y(()=>am(e.settings)),i=F(e.query||""),s=F("default");');
+main=once(main,'return{controls:n,webCardsVisible:l,','return{companyBrowse,controls:n,webCardsVisible:l,');
+const webSource=await fs.readFile('src/WebStore.js','utf8'),groupView=webSource.match(/<CompanyCatalog v-if="result\.some[\s\S]*?\/>/)[0];
+main=once(main,'<PagedList history-key="webstore-1"',groupView+'<PagedList history-key="webstore-1" v-else');
+const priceBefore='!(Number(fatyaLocal_1823.prices[fatyaLocal_1835])>0)';
+dashboard=once(dashboard,priceBefore,'(fatyaLocal_1823.companyCatalog?!(Number(fatyaLocal_1823.prices[fatyaLocal_1835])>=0):'+priceBefore+')');
+dashboard=once(dashboard,'v-model.number=\\"draft.prices[i]\\" type=\\"number\\" min=\\"1\\"','v-model.number=\\"draft.prices[i]\\" type=\\"number\\" :min=\\"draft.companyCatalog?0:1\\"');
+dashboard=once(dashboard,'{acceptCatalog:fatyaLocal_1271,can:','{catalogGroups:()=>packageCatalogGroups(fatyaLocal_1250.value?.offers||[]),acceptCatalog:fatyaLocal_1271,can:');
+const oldTable=dashboard.match(/<ProviderCatalogTable v-else[\s\S]*?\/>/)[0];
+const manager=await fs.readFile('src/DigitalProvidersManager.js','utf8'),newGroups=manager.match(/<div v-else><details v-for="group in catalogGroups\(\)"[\s\S]*?<\/details><\/div>/)[0];
+dashboard=once(dashboard,oldTable,JSON.stringify(newGroups).slice(1,-1));
+dashboard+='\n'+(await fs.readFile('src/provider-package-groups.js','utf8')).replace('export function','function');
+const newDashboardName='Dashboard-owner-navigation-'+hash(dashboard).slice(0,12)+'.js';
+main=main.replaceAll(dashboardName,newDashboardName);
+let sw=await live('sw.js');
+const entry=new RegExp('(url:["\\\']'+mainPath.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'["\\\'],revision:["\\\'])[^"\\\']+(["\\\'])');
+if(!entry.test(sw))throw Error('Missing shared runtime precache entry');
+sw=sw.replace(entry,(_m,a,b)=>a+hash(main,'md5')+b).replaceAll(dashboardName,newDashboardName);
+await fs.mkdir(path.join(release,'public_html/assets'),{recursive:true});
+await fs.mkdir(path.join(release,'fatya/app/Services'),{recursive:true});
+await fs.writeFile(path.join(release,'public_html',mainPath),main);
+await fs.writeFile(path.join(release,'public_html/assets',newDashboardName),dashboard);
+await fs.writeFile(path.join(release,'public_html/sw.js'),sw);
+for(const name of ['CompanyCatalogLinks.php','CompanyTopupCatalog.php','DigitalProviders.php','DigitalPublications.php','CompanyCatalogDisplay.php'])await fs.copyFile('backend/app/Services/'+name,path.join(release,'fatya/app/Services',name));
+let editor=await fs.readFile('../tmp/topup-source/CatalogEditor-before-links.php','utf8');
+editor=once(editor,'|| $prices[$i] <= 0 ||',"|| (($old['companyCatalog'] ?? false) ? $prices[$i] < 0 : $prices[$i] <= 0) ||");
+const localEditor=await fs.readFile('backend/app/Services/CatalogEditor.php','utf8');
+const replacement=localEditor.slice(localEditor.indexOf("                if ($old['companyCatalog'] ?? false) {"),localEditor.indexOf('                foreach ($apiPriceChanges as $change)'));
+if(!replacement.includes('ProductFields::product'))throw Error('Invalid local editor patch');
+editor=once(editor,'                ProductFields::product($item, $d, $old, $s);\n',replacement);
+await fs.writeFile(path.join(release,'fatya/app/Services/CatalogEditor.php'),editor);
+await fs.writeFile(path.join(release,'manifest.json'),JSON.stringify({mainPath,newDashboardName,previousMainHash,previousDashboardHash,mainHash:hash(main),dashboardHash:hash(dashboard)},null,2));
+console.log(JSON.stringify({release,mainPath,newDashboardName},null,2));

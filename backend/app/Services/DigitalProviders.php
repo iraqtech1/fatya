@@ -349,6 +349,9 @@ class DigitalProviders
             }
             $key = $provider === 'rabiaa' ? $provider.':'.$province : $provider;
             DB::table('digital_catalog')->updateOrInsert(['connection' => $key], ['snapshot' => Store::json($snapshot + ['encryptedSource' => Crypt::encryptString(Store::json($raw))]), 'synced' => time()]);
+            if ($provider === 'topup') {
+                app(CompanyCatalogLinks::class)->sync($snapshot);
+            }
             // Successful empty lists retire their previous mappings; failures never replace a snapshot.
             foreach (DB::table('digital_offers')->where('connection', $provider)->get() as $row) {
                 $old = json_decode($row->snapshot, true);

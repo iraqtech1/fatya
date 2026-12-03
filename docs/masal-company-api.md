@@ -16,3 +16,14 @@ Validation: PHP syntax and frontend source checks locally; PHPUnit contract asse
 Accepted company catalogs with coverage metadata are also projected into the shared customer catalog under Telecom / Asiacell. All unmanaged source entries are browsable, including unavailable ones. Existing explicitly published or hidden identities remain governed by their publication records. The projection creates no inventory, publication, payment or order records. Public fields omit supplier costs, raw identities, private metadata and encrypted source. Unpriced services use a null public price, stay unavailable, and cannot start checkout. Published retail prices keep their existing behavior.
 
 The customer PWA and web store use the same projection. Current production rollout verifies 58 entries (10 topups, 48 bundles). Frontend changes preserve null prices and prevent unavailable draft services from opening a payment sheet. Deploy CustomerCatalog.php and CompanyCatalogDisplay.php; scripts/prepare-company-catalog-display-release.mjs narrowly patches the current live shared runtime and its service-worker precache revision while retaining the newer production features.
+
+
+## Persistent local cards and package groups
+
+On accepting a company catalog, CompanyCatalogLinks creates one editable local card per provider identity (provider + type + remote id), using existing products and digital_publications tables. No new schema or inventory is created. New entries have no approved sale price (zero in administration, null in public display). The product editor permits that unset price only for server-created company-linked cards; regular-card validation stays positive.
+
+Provider synchronization updates the technical snapshot only. Local names, translated descriptions, images, categories, company assignments, order, active state and sale prices are never overwritten. Existing publication visibility and immutable identities remain intact. Local cards continue to be displayed if a provider entry retires, with checkout unavailable. Subsequent token catalog acceptance uses the same identities to avoid duplicates.
+
+bundle_group is preserved as a real group path. New local package branches mirror provider groups; their names/order can be edited without being reset. Application and store show the company, its package groups, then the categories inside each group. The TOPUP catalog table uses expandable groups as well. This release still does not enable the new company recharge financial protocol.
+
+Production CatalogEditor.php contains additional appControls preservation lines. The release script patches the observed live baseline and preserves these lines. It also narrowly patches the newer production dashboard and shared runtime, updating dashboard filenames and the service-worker revision.

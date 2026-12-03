@@ -42,7 +42,9 @@ class CompanyTopupCatalog
             if (! is_string($name) || trim($name) === '' || mb_strlen($name) > 200) {
                 throw new ApiError('اسم فئة الشركة غير صحيح', 502);
             }
-            $catalog[] = ['remote_id' => $id, 'remote_name' => trim($name), 'type' => $type, 'provider_type' => $providerType, 'available' => $available, 'cost' => $cost, 'amount' => $amount, 'group_path' => []];
+            $group = $providerType === 'recharge' ? 'شحن الرصيد' : ($row['bundle_group'] ?? '');
+            $path = is_string($group) && trim($group) !== '' && trim($group) !== '—' && mb_strlen($group) <= 200 ? [['remote_id' => hash('sha256', $providerType.':'.trim($group)), 'name' => trim($group)]] : [];
+            $catalog[] = ['remote_id' => $id, 'remote_name' => trim($name), 'type' => $type, 'provider_type' => $providerType, 'available' => $available, 'cost' => $cost, 'amount' => $amount, 'group_path' => $path];
         }
 
         return ['catalog' => $catalog, 'excluded_catalog' => []];

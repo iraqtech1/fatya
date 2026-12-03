@@ -253,7 +253,7 @@ class CatalogEditor
                     throw new ApiError('فئات وأسعار غير صحيحة');
                 }
                 foreach ($values as $i => $v) {
-                    if ((! is_int($v) && ! is_float($v)) || $v <= 0 || ! is_finite((float) $v) || (! is_int($prices[$i]) && ! is_float($prices[$i]) && ! (is_string($prices[$i]) && preg_match('/^\d{1,16}(?:\.\d{1,3})?$/D', $prices[$i]))) || $prices[$i] <= 0 || ! is_finite((float) $prices[$i])) {
+                    if ((! is_int($v) && ! is_float($v)) || $v <= 0 || ! is_finite((float) $v) || (! is_int($prices[$i]) && ! is_float($prices[$i]) && ! (is_string($prices[$i]) && preg_match('/^\d{1,16}(?:\.\d{1,3})?$/D', $prices[$i]))) || (($old['companyCatalog'] ?? false) ? $prices[$i] < 0 : $prices[$i] <= 0) || ! is_finite((float) $prices[$i])) {
                         throw new ApiError('فئات وأسعار غير صحيحة');
                     }
                 }
@@ -299,7 +299,19 @@ class CatalogEditor
 
                     return $index === false ? 0 : ($old['stock'][$index] ?? 0);
                 }, $values)];
+                if ($old['companyCatalog'] ?? false) {
+                    if (count($values) !== 1) {
+                        throw new ApiError('هذه البطاقة مرتبطة بفئة مزود واحدة؛ عدّل بياناتها دون إضافة فئات', 422);
+                    }
+                    $item['companyCatalog'] = true;
+                }
                 ProductFields::product($item, $d, $old, $s);
+                if ($old['companyCatalog'] ?? false) {
+                    if (($old['prices'][0] ?? 0) != $prices[0] && request()->attributes->has('adminAccess')) {
+                        app(AdminAccess::class)->require('digital.prices');
+                    }
+                    DB::table('digital_publications')->where('product_id', (string) $old['id'])->where('connection', 'topup')->update(['retail' => StockOrders::money((string) $prices[0]), 'version' => DB::raw('version + 1'), 'updated' => time()]);
+                }
                 foreach ($apiPriceChanges as $change) {
                     DB::table('digital_offers')->where('id', $change['id'])->update(['retail' => $change['retail'], 'updated' => time()]);
                 }

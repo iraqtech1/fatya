@@ -281,6 +281,60 @@ class ProcurementTest extends TestCase
         $this->assertDatabaseCount('order_fulfillments', 0);
     }
 
+    public function test_company_links_keep_local_edits_and_group_hierarchy_after_resync(): void
+    {
+        $this->fixture();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
+        $rows = [];
+        for ($i = 0; $i < 58; $i++) {
+            $rows[] = ['id' => 'local-'.$i, 'type' => $i < 10 ? 'recharge' : 'bundle', 'name' => 'Original '.$i, 'amount' => 5000, 'price' => 4750, 'purchasable' => false, 'bundle_group' => $i < 10 ? '—' : 'Free Social Packages'];
+        }
+        Http::fake(['*' => Http::response(['data' => $rows])]);
+        app(DigitalProviders::class)->catalog('topup');
+        $state = app(Store::class)->read();
+        $local = collect($state['products'])->firstWhere('companyCatalog', true);
+        $this->assertCount(58, array_filter($state['products'], fn ($p) => $p['companyCatalog'] ?? false));
+        $this->assertDatabaseCount('digital_publications', 58);
+        $this->assertSame('شحن الرصيد', collect($state['companies'])->firstWhere('id', $local['manufacturerId'])['name']);
+        $zeroDraft = [...$local, 'name' => 'Name before pricing', 'translations' => [...$local['translations'], 'ar' => [...$local['translations']['ar'], 'name' => 'Name before pricing']]];
+        app(\App\Services\CatalogEditor::class)->update($state, 'products', $zeroDraft);
+        $this->assertSame(0, collect($state['products'])->firstWhere('id', $local['id'])['prices'][0]);
+        $groupIndex = array_search($local['manufacturerId'], array_column($state['companies'], 'id'), true);
+        $state['companies'][$groupIndex]['name'] = 'Custom group name';
+        $draft = [...$local, 'name' => 'Local edited name', 'image' => 'cards/asiacell-150k-fit-1200x750-v1.webp', 'displayOrder' => 987, 'prices' => [6000], 'translations' => [...$local['translations'], 'ar' => [...$local['translations']['ar'], 'name' => 'Local edited name']]];
+        app(\App\Services\CatalogEditor::class)->update($state, 'products', $draft);
+        app(Store::class)->save($state);
+        $before = collect($state['products'])->firstWhere('id', $local['id']);
+        $rows[0]['name'] = 'Provider renamed';
+        $rows[0]['price'] = 4900;
+        Http::fake(['*' => Http::response(['data' => $rows])]);
+        app(DigitalProviders::class)->catalog('topup');
+        $after = collect(app(Store::class)->read()['products'])->firstWhere('id', $local['id']);
+        $this->assertSame($before, $after);
+        $this->assertSame('Custom group name', collect(app(Store::class)->read()['companies'])->firstWhere('id', $local['manufacturerId'])['name']);
+        $this->assertDatabaseCount('digital_publications', 58);
+        $state = $this->getJson('/api/state')->assertOk()->json();
+        $public = collect($state['products'])->firstWhere('id', $local['id']);
+        $this->assertSame('Local edited name', $public['providerServices'][0]['title']);
+        $this->assertSame('6000.000', $public['providerServices'][0]['price']);
+        $this->assertFalse($public['providerServices'][0]['purchasable']);
+        $this->assertSame([], $public['values']);
+        $this->assertSame(58, collect($state['products'])->sum(fn ($p) => count($p['providerServices'] ?? [])));
+        $this->assertDatabaseCount('inventory_cards', 0);
+        $this->assertDatabaseCount('order_fulfillments', 0);
+    }
+
+    public function test_local_company_product_can_keep_zero_unset_price_but_regular_cards_cannot(): void
+    {
+        $state = $this->fixture();
+        $draft = [...$state['products'][0], 'prices' => [0]];
+        try {
+            app(\App\Services\CatalogEditor::class)->update($state, 'products', $draft);
+            $this->fail('Regular card cannot have a zero price.');
+        } catch (\App\Exceptions\ApiError) {
+        }
+    }
+
     public function test_company_read_only_rollout_refuses_order_before_payment_reservation(): void
     {
         $s = $this->fixture();
