@@ -341,6 +341,57 @@ class ProcurementTest extends TestCase
         }
     }
 
+    public function test_owner_masal_diagnostics_capture_http_samples_without_business_mutations_or_credentials(): void
+    {
+        $this->fixture();
+        $this->admin();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
+        $before = app(Store::class)->read();
+        Http::fake([
+            'masal-iq.com/api/v1/balance' => Http::response(['data' => ['available' => '12000', 'reserved' => '500'], 'token' => 'private-provider-token']),
+            'masal-iq.com/api/v1/products' => Http::response(['data' => [
+                ['id' => 'recharge-id', 'type' => 'recharge', 'name' => 'Recharge sample', 'price' => 5000, 'amount' => 5000, 'purchasable' => false, 'blocking_reason' => 'PROVIDER_DISABLED', 'api_key' => 'private-provider-token'],
+                ['id' => 'bundle-id', 'type' => 'bundle', 'name' => 'Bundle sample', 'price' => 1250, 'purchasable' => false, 'blocking_reason' => 'BUNDLE_CONTRACT_REQUIRED'],
+            ]]),
+        ]);
+        $response = $this->getJson('/api/admin/procurement/digital?readDiagnostics=topup')->assertOk();
+        $diagnostics = $response->json('connections.0.diagnostics');
+        $this->assertSame(200, $diagnostics['balance']['httpStatus']);
+        $this->assertNotEmpty($diagnostics['balance']['requestedAt']);
+        $this->assertSame('12000.000', $diagnostics['balance']['result']['available']);
+        $this->assertSame('500.000', $diagnostics['balance']['result']['reserved']);
+        $this->assertSame(['recharge' => 1, 'bundle' => 1], $diagnostics['products']['result']['types']);
+        $this->assertSame('recharge-id', $diagnostics['products']['result']['samples']['recharge']['id']);
+        $this->assertFalse($diagnostics['products']['result']['samples']['bundle']['purchasable']);
+        $this->assertSame('BUNDLE_CONTRACT_REQUIRED', $diagnostics['products']['result']['samples']['bundle']['blocking_reason']);
+        $this->assertTrue($diagnostics['local']['companyProtocolReadOnly']);
+        $this->assertStringNotContainsString('fixture-company', $response->getContent());
+        $this->assertStringNotContainsString('private-provider-token', $response->getContent());
+        $this->assertSame($before, app(Store::class)->read());
+        $this->assertDatabaseCount('digital_catalog_previews', 0);
+        $this->assertDatabaseCount('digital_catalog', 0);
+        $this->assertDatabaseCount('digital_publications', 0);
+        $this->assertDatabaseCount('digital_dispatches', 0);
+        Http::assertSentCount(2);
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+    }
+
+    public function test_masal_diagnostics_keep_failed_http_status_without_returning_provider_error_bodies(): void
+    {
+        $this->fixture();
+        $this->admin();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
+        Http::fake(['*/balance' => Http::response(['message' => 'private-provider-token'], 401), '*/products' => Http::response(['data' => []])]);
+        $response = $this->getJson('/api/admin/procurement/digital?readDiagnostics=topup')->assertOk();
+        $this->assertSame(401, $response->json('connections.0.diagnostics.balance.httpStatus'));
+        $this->assertSame('http_error', $response->json('connections.0.diagnostics.balance.outcome'));
+        $this->assertNull($response->json('connections.0.diagnostics.balance.result'));
+        $this->assertStringNotContainsString('private-provider-token', $response->getContent());
+        $next = app(\App\Services\MasalConnectionDiagnostics::class)->read(99);
+        $this->assertNull($next['balance']);
+        $this->assertNull($next['products']);
+    }
+
     public function test_company_read_only_rollout_refuses_order_before_payment_reservation(): void
     {
         $s = $this->fixture();

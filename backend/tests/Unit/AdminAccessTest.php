@@ -18,6 +18,16 @@ class AdminAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_company_read_diagnostics_are_owner_only_even_with_connection_view_permission(): void
+    {
+        app(Store::class)->read();
+        \Illuminate\Support\Facades\Http::fake();
+        $this->asEmployee($this->employee(['digital.view', 'digital.connections_view']));
+        $response = $this->getJson('/api/admin/procurement/digital?readDiagnostics=topup')->assertOk();
+        $this->assertArrayNotHasKey('diagnostics', $response->json('connections.0'));
+        \Illuminate\Support\Facades\Http::assertNothingSent();
+    }
+
     public function test_new_management_read_permissions_do_not_grant_price_changes_campaign_sending_or_refunds(): void
     {
         app(Store::class)->read();

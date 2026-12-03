@@ -27,3 +27,10 @@ Provider synchronization updates the technical snapshot only. Local names, trans
 bundle_group is preserved as a real group path. New local package branches mirror provider groups; their names/order can be edited without being reset. Application and store show the company, its package groups, then the categories inside each group. The TOPUP catalog table uses expandable groups as well. This release still does not enable the new company recharge financial protocol.
 
 Production CatalogEditor.php contains additional appControls preservation lines. The release script patches the observed live baseline and preserves these lines. It also narrowly patches the newer production dashboard and shared runtime, updating dashboard filenames and the service-worker revision.
+
+
+## Owner connection diagnostics
+
+The Connection tab now shows a sanitized last-attempt report for the company-token balance and products reads: HTTP status, request/completion times, allowlisted balance fields, complete catalog counts, one recharge/bundle sample and blocking reason totals. Diagnostic records are cached by connection version, so rotating credentials does not show the prior token's request record. Raw bodies, headers, credentials and provider error messages are not cached or returned.
+
+The owner-only readDiagnostics=topup query on the existing management read endpoint performs only GET balance/products, follows validated product pagination, and does not update business records, approve catalogs, create previews, link products or dispatch purchases. Normal refreshes of that endpoint do not contact the provider. The panel separately explains provider purchasable gates, local display/link counts, missing retail prices and the company protocol's read-only execution boundary. Stored timestamps are rendered in Asia/Baghdad.

@@ -95,6 +95,8 @@ class DigitalProviders
             throw new ApiError('تنفيذ المشتريات الخارجية غير مفعّل لهذا الطلب', 409);
         }
         $dispatch = $financial ? DigitalDispatches::begin($manualOrderId, $provider, $c['version'], $path) : null;
+        $readDiagnostic = $c['companyV1'] && ! $post && in_array($path, ['/api/v1/balance', '/api/v1/products'], true);
+        $started = now()->toIso8601String();
         $status = null;
         $responseHash = null;
         $outcome = 'transport_uncertain';
@@ -129,8 +131,15 @@ class DigitalProviders
                 DigitalDispatches::finish($dispatch, 'response_received', $status, $responseHash);
             }
 
+            if ($readDiagnostic) {
+                app(MasalConnectionDiagnostics::class)->record($c['version'], $path, $started, $status, 'success', $data);
+            }
+
             return $data;
         } catch (\Throwable) {
+            if ($readDiagnostic) {
+                app(MasalConnectionDiagnostics::class)->record($c['version'], $path, $started, $status, $outcome);
+            }
             if ($dispatch) {
                 DigitalDispatches::finish($dispatch, $outcome, $status, $responseHash);
             }
@@ -152,7 +161,18 @@ class DigitalProviders
             $configured = $connection ? (bool) ($connection->active && ($connection->credential || $c['key'])) : (bool) ($c['enabled'] && $c['key']);
             $snapshot = DB::table('digital_catalog')->where(fn ($q) => $q->where('connection', $p)->orWhere('connection', 'like', $p.':%'))->orderByDesc('synced')->first();
 
-            return ['id' => $p, 'name' => $p === 'topup' ? 'التوب أب' : 'الرابعة', 'configured' => $configured, 'active' => $connection ? (bool) $connection->active : (bool) $c['enabled'], 'hasCredential' => (bool) ($connection?->credential || $c['key']), 'version' => (int) ($connection?->version ?? 0), 'ownerCity' => $connection?->owner_city ?? ($c['owner_city'] ?? ''), 'balance' => $connection?->balance, 'balanceUpdatedAt' => $connection?->balance_updated ? date(DATE_ATOM, $connection->balance_updated) : null, 'lastSync' => $snapshot ? date(DATE_ATOM, $snapshot->synced) : null, 'balanceSupported' => $p === 'topup'];
+            $result = ['id' => $p, 'name' => $p === 'topup' ? 'التوب أب' : 'الرابعة', 'configured' => $configured, 'active' => $connection ? (bool) $connection->active : (bool) $c['enabled'], 'hasCredential' => (bool) ($connection?->credential || $c['key']), 'version' => (int) ($connection?->version ?? 0), 'ownerCity' => $connection?->owner_city ?? ($c['owner_city'] ?? ''), 'balance' => $connection?->balance, 'balanceUpdatedAt' => $connection?->balance_updated ? date(DATE_ATOM, $connection->balance_updated) : null, 'lastSync' => $snapshot ? date(DATE_ATOM, $snapshot->synced) : null, 'balanceSupported' => $p === 'topup'];
+            if ($p === 'topup' && request()->attributes->has('adminAccess') && app(AdminAccess::class)->current()['owner']) {
+                $version = (int) ($connection?->version ?? 0);
+                $diagnostics = app(MasalConnectionDiagnostics::class);
+                if (request()->query('readDiagnostics') === 'topup' && ! request()->attributes->get('masalDiagnosticsDone')) {
+                    request()->attributes->set('masalDiagnosticsDone', true);
+                    $diagnostics->refresh($version);
+                }
+                $result['diagnostics'] = $diagnostics->read($version);
+            }
+
+            return $result;
         }, ['topup', 'rabiaa']);
     }
 
@@ -243,6 +263,7 @@ class DigitalProviders
         $company = $provider === 'topup' && $this->settings('topup')['companyV1'];
         if ($company) {
             $raw = app(CompanyCatalogPages::class)->collect($raw, fn ($page) => $this->read('topup', '/api/v1/products', ['page' => $page]));
+            app(MasalConnectionDiagnostics::class)->aggregate($version, $raw['data'], $raw['catalogPages']);
         }
         $rows = $company ? ($raw['data'] ?? null) : ($provider === 'topup' ? ($raw['products'] ?? null) : ($raw['data'] ?? null));
         if (($provider === 'topup' && ! $company && ($raw['status'] ?? null) !== 'ok') || ! is_array($rows) || ! array_is_list($rows) || count($rows) > 5000) {

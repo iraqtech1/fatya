@@ -1,0 +1,36 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),vueRequire=createRequire(require.resolve('vue/package.json'));
+const {parse}=vueRequire('@babel/parser');
+const release=path.resolve('../masal-diagnostics-20261203');
+const hash=(value,kind='sha256')=>createHash(kind).update(value).digest('hex');
+async function live(name){const response=await fetch('https://fatyh.net/'+name,{cache:'no-store'});if(!response.ok)throw Error(name+': '+response.status);return response.text();}
+const html=await live(''),mainPath=html.match(/src="([^" ]+\.js)"/)[1].replace(/^\//,'');
+let main=await live(mainPath);const oldName=main.match(/Dashboard-owner-navigation-[a-f0-9]+\.js/)[0];
+let dashboard=await live('assets/'+oldName);
+let target;
+function visit(node){if(!node||typeof node!=='object')return;if(node.type==='VariableDeclarator'&&node.id?.name==='ur')target=node.init;for(const value of Object.values(node)){if(Array.isArray(value))value.forEach(visit);else if(value&&typeof value==='object')visit(value);}}
+visit(parse(dashboard,{sourceType:'module'}));
+if(!target)throw Error('Missing connection component; inspect production runtime');
+const previous=dashboard.slice(target.start,target.end);
+if(!previous.startsWith('{props:{catalogBusy:Boolean}')||!previous.includes('await Z()')||previous.includes('MasalDiagnostics'))throw Error('Unexpected connection component baseline');
+const component=(await fs.readFile('src/DigitalConnectionManager.js','utf8')).replace(/^import .*;\r?\n/gm,'').replace('export default','return');
+const diagnostic=(await fs.readFile('src/MasalDiagnostics.js','utf8')).replace('export default','const MasalDiagnostics =');
+const replacement='(()=>{const ref=o,onMounted=fe,api=R,refreshStore=Z;\n'+diagnostic+'\n'+component+'\n})()';
+dashboard=dashboard.slice(0,target.start)+replacement+dashboard.slice(target.end);
+parse(dashboard,{sourceType:'module'});
+const newName='Dashboard-owner-navigation-'+hash(dashboard).slice(0,12)+'.js';
+main=main.replaceAll(oldName,newName);
+let sw=await live('sw.js');const entry=new RegExp('(url:["\\\']'+mainPath.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'["\\\'],revision:["\\\'])[^"\\\']+(["\\\'])');
+if(!entry.test(sw))throw Error('Missing shared runtime revision');
+sw=sw.replace(entry,(_m,a,b)=>a+hash(main,'md5')+b).replaceAll(oldName,newName);
+await fs.mkdir(path.join(release,'public_html/assets'),{recursive:true});
+await fs.mkdir(path.join(release,'fatya/app/Services'),{recursive:true});
+await fs.writeFile(path.join(release,'public_html',mainPath),main);
+await fs.writeFile(path.join(release,'public_html/assets',newName),dashboard);
+await fs.writeFile(path.join(release,'public_html/sw.js'),sw);
+for(const file of ['DigitalProviders.php','MasalConnectionDiagnostics.php'])await fs.copyFile('backend/app/Services/'+file,path.join(release,'fatya/app/Services',file));
+await fs.writeFile(path.join(release,'manifest.json'),JSON.stringify({mainPath,newName,mainHash:hash(main),dashboardHash:hash(dashboard)},null,2));
+console.log(JSON.stringify({release,newName},null,2));
