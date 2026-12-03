@@ -304,6 +304,10 @@ class ProcurementTest extends TestCase
         $draft = [...$local, 'name' => 'Local edited name', 'image' => 'cards/asiacell-150k-fit-1200x750-v1.webp', 'displayOrder' => 987, 'prices' => [6000], 'translations' => [...$local['translations'], 'ar' => [...$local['translations']['ar'], 'name' => 'Local edited name']]];
         app(\App\Services\CatalogEditor::class)->update($state, 'products', $draft);
         app(Store::class)->save($state);
+        $current = collect($state['products'])->firstWhere('id', $local['id']);
+        $override = [...$current, 'denomNames' => ['Local denomination title'], 'denomDescriptions' => ['Local detailed description'], 'denomImages' => ['cards/asiacell-150k-fit-1200x750-v1.webp'], 'translations' => [...$current['translations'], 'ar' => [...$current['translations']['ar'], 'denomNames' => ['Local denomination title'], 'denomDescriptions' => ['Local detailed description'], 'denomImages' => ['cards/asiacell-150k-fit-1200x750-v1.webp']]]];
+        app(\App\Services\CatalogEditor::class)->update($state, 'products', $override);
+        app(Store::class)->save($state);
         $before = collect($state['products'])->firstWhere('id', $local['id']);
         $rows[0]['name'] = 'Provider renamed';
         $rows[0]['price'] = 4900;
@@ -315,7 +319,9 @@ class ProcurementTest extends TestCase
         $this->assertDatabaseCount('digital_publications', 58);
         $state = $this->getJson('/api/state')->assertOk()->json();
         $public = collect($state['products'])->firstWhere('id', $local['id']);
-        $this->assertSame('Local edited name', $public['providerServices'][0]['title']);
+        $this->assertSame('Local denomination title', $public['providerServices'][0]['title']);
+        $this->assertSame('Local detailed description', $public['providerServices'][0]['description']);
+        $this->assertSame(['cards/asiacell-150k-fit-1200x750-v1.webp'], $public['providerServices'][0]['images']);
         $this->assertSame('6000.000', $public['providerServices'][0]['price']);
         $this->assertFalse($public['providerServices'][0]['purchasable']);
         $this->assertSame([], $public['values']);
