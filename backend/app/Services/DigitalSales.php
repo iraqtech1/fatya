@@ -119,6 +119,9 @@ class DigitalSales
         }
         $provider = app(DigitalProviders::class);
         $c = $provider->settings($mapping->connection);
+        if ($c['companyV1'] ?? false) {
+            throw new ApiError('الشحن غير متاح حالياً؛ يرجى المحاولة لاحقاً', 409);
+        }
         $offer = json_decode($mapping->snapshot, true);
         $catalog = $provider->catalogRecord($mapping->connection, $offer['provinceId'] ?? null);
         if (! $this->currentOffer($catalog, $offer, $b['payment'] !== 'Manual')) {

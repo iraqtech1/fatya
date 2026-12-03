@@ -199,6 +199,21 @@ class ProcurementTest extends TestCase
         Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
     }
 
+    public function test_company_read_only_rollout_refuses_order_before_payment_reservation(): void
+    {
+        $s = $this->fixture();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
+        try {
+            app(\App\Services\DigitalSales::class)->reserve($s, [], ['payment' => 'Qi', 'quantity' => 1], [], 0, (object) ['connection' => 'topup']);
+            $this->fail('Company order must be refused before payment.');
+        } catch (\App\Exceptions\ApiError $e) {
+            $this->assertSame(409, $e->status);
+        }
+        $this->assertDatabaseCount('order_fulfillments', 0);
+        $this->assertDatabaseCount('digital_executions', 0);
+        Http::assertNothingSent();
+    }
+
     public function test_company_contract_blocks_legacy_purchase_before_transport(): void
     {
         $this->fixture();
