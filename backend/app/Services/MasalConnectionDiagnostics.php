@@ -93,11 +93,11 @@ class MasalConnectionDiagnostics
                         $all = app(CompanyCatalogPages::class)->collect($raw, fn ($page) => app(DigitalProviders::class)->request('topup', $path, ['page' => $page]));
                         $this->aggregate($version, $all['data'], $all['catalogPages']);
                     }
+                } catch (\App\Exceptions\ProviderTransportError) {
+                    // Preserve the actual HTTP status recorded by the transport.
                 } catch (\App\Exceptions\ApiError) {
                     $last = Cache::get($this->key($version, $path === '/api/v1/balance' ? 'balance' : 'products'));
                     $this->record($version, $path, $started, $sent ? ($last['httpStatus'] ?? 200) : null, $sent ? 'incomplete_catalog' : 'not_sent');
-                } catch (\App\Exceptions\ProviderTransportError) {
-                    // The transport already recorded only status and its safe outcome code.
                 }
             }
         } finally {
