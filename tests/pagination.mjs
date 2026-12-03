@@ -18,7 +18,7 @@ assert.deepEqual(pageNumbers(1,2),[1,2]);
 console.log('Pagination boundaries, complete item coverage, shrinking lists and bounded page controls passed.');
 
 const source=readFileSync(new URL('../src/PagedList.js',import.meta.url),'utf8').replace(/^import .*;$/gm,'').replace('export default','return');
-const component=Function('useViewHistory','ref','computed','watch','nextTick','t','pageCount','clampPage','pageItems','pageNumbers',source)(useViewHistory,ref,computed,watch,nextTick,text=>text,pageCount,clampPage,pageItems,pageNumbers);
+const component=Function('useTableToolbar','useViewHistory','ref','computed','watch','nextTick','t','pageCount','clampPage','pageItems','pageNumbers',source)(()=>ref(null),useViewHistory,ref,computed,watch,nextTick,text=>text,pageCount,clampPage,pageItems,pageNumbers);
 const props=reactive({items,size:8,resetKey:'all',admin:false,scroll:false});
 const scope=effectScope();
 const pager=scope.run(()=>component.setup(props));
@@ -35,3 +35,7 @@ assert.equal(pager.current.value,1);
 assert.deepEqual(pager.visible.value,[]);
 scope.stop();
 console.log('Pagination component resets filters and clamps pages after data removal.');
+
+const adminProps=reactive({items,size:8,resetKey:'all',admin:true,scroll:false});
+const adminScope=effectScope();const adminPager=adminScope.run(()=>component.setup(adminProps));
+assert.equal(adminPager.visible.value.length,10);await adminPager.change(3);adminPager.selectedSize.value=20;await nextTick();assert.equal(adminPager.current.value,1);assert.equal(adminPager.visible.value.length,20);assert.deepEqual([...adminPager.visible.value,...pageItems(items,2,20)],items);adminScope.stop();

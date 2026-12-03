@@ -1,0 +1,15 @@
+.table-page-size-host{display:inline-flex;align-items:center;vertical-align:middle;max-width:100%;margin-inline-start:auto;gap:10px;margin-block:0!important;align-self:center}
+.admin-shell .admin-page-size{display:flex;align-items:center;flex-wrap:wrap;gap:12px;max-width:100%;margin:0 0 12px;padding:0}
+.admin-shell .admin-page-size label{display:inline-flex;flex-direction:row!important;align-items:center!important;justify-content:center;gap:8px;white-space:nowrap;margin:0!important;width:auto!important;font-size:13px;line-height:1.5}
+.admin-shell .admin-page-size select{box-sizing:border-box;width:76px;min-width:76px;max-width:96px;height:40px;min-height:40px;margin:0;padding-block:7px;border-radius:8px;font:inherit}
+.admin-shell .admin-page-size>span{font-size:12px;white-space:nowrap;color:var(--admin-muted)}
+.admin-shell .table-page-size-host .admin-page-size{margin:0!important;padding:0!important;border:0;background:transparent}
+.admin-shell .table-toolbar-inline{display:inline-flex!important;vertical-align:middle;max-width:100%;width:auto!important;flex-wrap:wrap}
+.admin-shell .table-toolbar-inline+.table-page-size-host{margin-inline:12px 0;margin-block:0!important}
+.admin-shell :is(.admin-catalog-controls,.admin-panel-title,.report-heading,.proc-actions,.admin-toolbar):has(>.table-page-size-host){flex-wrap:wrap;align-items:center!important;gap:10px}
+.admin-shell .table-page-size-host .admin-page-size{align-items:center!important}
+.admin-shell .proc-actions>.toolbar-row-control{margin:0!important;padding:0!important;align-items:center!important}
+.admin-shell .proc-actions:has(>.toolbar-row-control){align-items:center!important;flex-wrap:wrap;gap:10px}
+.admin-shell .lookup-toolbar{align-items:end}
+.admin-shell .lookup-toolbar>.toolbar-row-control{margin:0!important;align-self:end}
+@media(max-width:600px){.table-page-size-host{margin-inline-start:0}.admin-shell .admin-page-size{gap:8px}.admin-shell .table-toolbar-inline+.table-page-size-host{margin-inline-start:0}.admin-shell .admin-page-size label{font-size:12px}}
