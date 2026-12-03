@@ -171,6 +171,47 @@ class ProcurementTest extends TestCase
         $this->assertSame(0, $s['products'][0]['stock'][0]);
     }
 
+    public function test_company_token_reads_balance_and_recharge_products_without_financial_requests(): void
+    {
+        $this->fixture();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company']);
+        Http::fake([
+            'masal-iq.com/api/v1/balance' => Http::response(['data' => ['available' => '12500.250', 'reserved' => '500.000']]),
+            'masal-iq.com/api/v1/products' => Http::response(['data' => [
+                ['id' => 'asiacell-5000', 'name' => 'Asia 5000', 'type' => 'recharge', 'amount' => 5000, 'price' => 4750, 'purchasable' => true],
+                ['id' => 'blocked', 'type' => 'recharge', 'amount' => 10000, 'price' => 9500, 'purchasable' => false],
+                ['id' => 'other', 'type' => 'bundle'],
+            ]]),
+        ]);
+        $service = app(DigitalProviders::class);
+        $balance = $service->balance();
+        $this->assertSame('12500.250', $balance['balance']);
+        $this->assertSame('500.000', $balance['reserved']);
+        $catalog = $service->catalog('topup');
+        $this->assertCount(2, $catalog['offers']);
+        $this->assertSame('asiacell-5000', $catalog['offers'][0]['providerId']);
+        $this->assertSame('5000.000', $catalog['offers'][0]['amount']);
+        $this->assertSame('4750.000', $catalog['offers'][0]['cost']);
+        $this->assertTrue($catalog['offers'][0]['available']);
+        $this->assertFalse($catalog['offers'][1]['available']);
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($r) => $r->hasHeader('Authorization', 'Bearer fixture-company') && $r->hasHeader('Accept', 'application/json') && ! $r->hasHeader('x-api-key'));
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+    }
+
+    public function test_company_contract_blocks_legacy_purchase_before_transport(): void
+    {
+        $this->fixture();
+        config(['digital.topup.protocol' => 'company_v1', 'digital.topup.enabled' => true, 'digital.topup.key' => 'fixture-company', 'digital.purchases_enabled' => true]);
+        try {
+            app(DigitalProviders::class)->request('topup', '/api/v1/transactions', [], true, 'fixture-order');
+            $this->fail('Legacy financial endpoint must be blocked.');
+        } catch (\App\Exceptions\ApiError $e) {
+            $this->assertNotEmpty($e->getMessage());
+        }
+        Http::assertNothingSent();
+    }
+
     public function test_topup_balance_large_identifiers_filtering_and_strict_eligibility(): void
     {
         $this->fixture();

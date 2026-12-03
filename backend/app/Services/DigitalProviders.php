@@ -64,10 +64,17 @@ class DigitalProviders
             throw new ApiError('الربط غير مفعّل؛ أضف مفتاح الشركة في إعدادات الخادم الخاصة', 409);
         }
         $url = parse_url($c['base']);
-        $hosts = ['topup' => 'masal-co.com', 'rabiaa' => 'tryapi.nojoomalrabiaa.com'];
-        if (! is_array($url) || ($url['scheme'] ?? '') !== 'https' || ($url['host'] ?? '') !== $hosts[$provider] || isset($url['user']) || isset($url['pass']) || isset($url['query']) || isset($url['fragment']) || isset($url['port'])) {
+        $company = $provider === 'topup' && ($c['protocol'] ?? 'company_v1') === 'company_v1';
+        $hosts = ['topup' => $company ? ($url['host'] ?? '') : 'masal-co.com', 'rabiaa' => 'tryapi.nojoomalrabiaa.com'];
+        if (($company && ! in_array($url['host'] ?? '', ['masal-co.com', 'masal-iq.com'], true)) || ! is_array($url) || ($url['scheme'] ?? '') !== 'https' || ($url['host'] ?? '') !== $hosts[$provider] || isset($url['user']) || isset($url['pass']) || isset($url['query']) || isset($url['fragment']) || isset($url['port'])) {
             throw new ApiError('عنوان الشركة يحتاج اعتماداً في إعدادات الخادم', 409);
         }
+
+        if ($company) {
+            // The company-token contract replaces the legacy host, including cached config.
+            $c['base'] = 'https://masal-iq.com';
+        }
+        $c['companyV1'] = $company;
 
         return $c;
     }
@@ -76,6 +83,10 @@ class DigitalProviders
     {
         $c = $this->settings($provider);
         $allowed = ['topup' => ['/api/v1/inventory', '/api/v1/products', '/api/v1/checkEligibility', '/api/v1/transactions'], 'rabiaa' => ['/vendor/provinces', '/vendor/bein/provinces', '/vendor/catalog', '/vendor/hold', '/vendor/purchase', '/vendor/transactions']];
+        if ($c['companyV1']) {
+            // Balance/catalog rollout only. Never send a company token to legacy purchase paths.
+            $allowed['topup'] = ['/api/v1/balance', '/api/v1/products'];
+        }
         $financial = in_array($path, ['/api/v1/transactions', '/vendor/hold', '/vendor/purchase'], true);
         if (! in_array($path, $allowed[$provider], true) || $post !== ($financial || $path === '/api/v1/checkEligibility')) {
             throw new ApiError('مسار الشركة غير معتمد', 422);
@@ -89,6 +100,9 @@ class DigitalProviders
         $outcome = 'transport_uncertain';
         try {
             $http = Http::acceptJson()->withHeaders([$provider === 'topup' ? 'x-api-key' : 'X-API-Key' => $c['key']])->connectTimeout(8)->timeout(25)->withoutRedirecting();
+            if ($c['companyV1']) {
+                $http = Http::acceptJson()->withToken($c['key'])->connectTimeout(8)->timeout(25)->withoutRedirecting();
+            }
             $url = rtrim($c['base'], '/').$path;
             // No retries: even an HTTP error can follow an accepted financial request.
             $r = $post ? $http->post($url, $query) : $http->get($url, $query);
@@ -145,10 +159,12 @@ class DigitalProviders
     public function balance(): array
     {
         $version = $this->settings('topup')['version'];
-        $raw = $this->read('topup', '/api/v1/inventory');
-        $value = is_array($raw) ? ($raw['remaining_balance'] ?? $raw['data']['remaining_balance'] ?? null) : $raw;
+        $company = $this->settings('topup')['companyV1'];
+        $raw = $this->read('topup', $company ? '/api/v1/balance' : '/api/v1/inventory');
+        $value = $company ? ($raw['data']['available'] ?? null) : (is_array($raw) ? ($raw['remaining_balance'] ?? $raw['data']['remaining_balance'] ?? null) : $raw);
         try {
             $amount = StockOrders::money(is_scalar($value) ? (string) $value : null);
+            $reserved = $company ? StockOrders::money(is_scalar($raw['data']['reserved'] ?? null) ? (string) $raw['data']['reserved'] : null) : null;
         } catch (ApiError) {
             throw new ApiError('رد رصيد الشركة غير مفهوم', 502);
         }
@@ -160,7 +176,7 @@ class DigitalProviders
             }DB::table('digital_connections')->updateOrInsert(['provider' => 'topup'], ['version' => $version, 'active' => true, 'balance' => $amount, 'balance_updated' => time()]);
         });
 
-        return ['balance' => $amount, 'currency' => 'IQD', 'updatedAt' => now()->toIso8601String()];
+        return ['balance' => $amount, 'reserved' => $reserved, 'currency' => 'IQD', 'updatedAt' => now()->toIso8601String()];
     }
 
     public static function mobile(mixed $value): string
@@ -224,8 +240,9 @@ class DigitalProviders
             $province = $matched[0]['id'];
         }
         $raw = $this->read($provider, $provider === 'topup' ? '/api/v1/products' : '/vendor/catalog', $provider === 'topup' ? [] : ['provinceId' => $province]);
-        $rows = $provider === 'topup' ? ($raw['products'] ?? null) : ($raw['data'] ?? null);
-        if (($provider === 'topup' && ($raw['status'] ?? null) !== 'ok') || ! is_array($rows) || ! array_is_list($rows) || count($rows) > 5000) {
+        $company = $provider === 'topup' && $this->settings('topup')['companyV1'];
+        $rows = $company ? ($raw['data'] ?? null) : ($provider === 'topup' ? ($raw['products'] ?? null) : ($raw['data'] ?? null));
+        if (($provider === 'topup' && ! $company && ($raw['status'] ?? null) !== 'ok') || ! is_array($rows) || ! array_is_list($rows) || count($rows) > 5000) {
             throw new ApiError('رد كتالوج الشركة غير مفهوم', 502);
         }
         $pagination = $raw['meta']['pagination'] ?? $raw['pagination'] ?? [];
@@ -235,16 +252,16 @@ class DigitalProviders
         $offers = [];
         $excluded = [];
         if ($provider === 'topup') {
-            $normalized = app(MasalCatalog::class)->normalize($rows);
+            $normalized = $company ? app(CompanyTopupCatalog::class)->normalize($rows) : app(MasalCatalog::class)->normalize($rows);
             $excluded = $normalized['excluded_catalog'];
             $source = collect($rows)->keyBy(fn ($row) => ($row['type'] ?? '').':'.(string) ($row['id'] ?? $row['product_id'] ?? ''));
             foreach ($normalized['catalog'] as $row) {
-                $original = $source->get($row['type'].':'.$row['remote_id'], []);
-                $offers[] = ['providerId' => $row['remote_id'], 'title' => $row['remote_name'], 'type' => $row['type'], 'parentId' => isset($original['parent_id']) ? (string) $original['parent_id'] : null, 'cost' => StockOrders::money($row['cost']), 'costBasis' => 'catalog_snapshot', 'priceBasis' => 'vendor_price', 'available' => true, 'provinceId' => null, 'groupPath' => $row['group_path'], ...ProviderCatalogMetadata::read($original, (string) config('digital.topup.base'))];
+                $original = $source->get(($company ? 'recharge' : $row['type']).':'.$row['remote_id'], []);
+                $offers[] = ['providerId' => $row['remote_id'], 'title' => $row['remote_name'], 'type' => $row['type'], 'parentId' => isset($original['parent_id']) ? (string) $original['parent_id'] : null, 'cost' => StockOrders::money($row['cost']), 'costBasis' => 'catalog_snapshot', 'priceBasis' => 'vendor_price', 'available' => $company ? ($original['purchasable'] ?? null) === true : true, 'amount' => $company ? $row['amount'] : null, 'provinceId' => null, 'groupPath' => $row['group_path'], ...ProviderCatalogMetadata::read($original, (string) $this->settings('topup')['base'])];
                 $at = count($offers) - 1;
                 if (! $offers[$at]['images']) {
                     foreach (array_reverse($row['group_path']) as $parent) {
-                        $metadata = ProviderCatalogMetadata::read($source->get($row['type'].':'.$parent['remote_id'], []), (string) config('digital.topup.base'));
+                        $metadata = ProviderCatalogMetadata::read($source->get($row['type'].':'.$parent['remote_id'], []), (string) $this->settings('topup')['base']);
                         if ($metadata['images']) {
                             $offers[$at]['images'] = $metadata['images'];
                             $offers[$at]['imageSource'] = 'category';
