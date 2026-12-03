@@ -1,0 +1,25 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+const release=path.resolve('../company-catalog-overrides-20261203');
+const hash=(value,kind='sha256')=>createHash(kind).update(value).digest('hex');
+async function live(name){const response=await fetch('https://fatyh.net/'+name,{cache:'no-store'});if(!response.ok)throw Error(name+': '+response.status);return response.text();}
+const html=await live(''),mainPath=html.match(/src="([^" ]+\.js)"/)[1].replace(/^\//,'');
+let main=await live(mainPath);const oldName=main.match(/Dashboard-owner-navigation-[a-f0-9]+\.js/)[0];
+let dashboard=await live('assets/'+oldName);
+const before='if(!fatyaLocal_1195)return"غير مربوطة";';
+if(dashboard.split(before).length!==2)throw Error('Inspect the live publication-link renderer');
+dashboard=dashboard.replace(before,'if(!fatyaLocal_1195){const linked=(fatyaLocal_1172.products||[]).find(product=>String(product.id)===fatyaLocal_1194.publication?.productId);return linked?linked.name:"غير مربوطة";}');
+const newName='Dashboard-owner-navigation-'+hash(dashboard).slice(0,12)+'.js';
+main=main.replaceAll(oldName,newName);
+let sw=await live('sw.js');const entry=new RegExp('(url:["\\\']'+mainPath.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'["\\\'],revision:["\\\'])[^"\\\']+(["\\\'])');
+if(!entry.test(sw))throw Error('Missing shared runtime revision');
+sw=sw.replace(entry,(_m,a,b)=>a+hash(main,'md5')+b).replaceAll(oldName,newName);
+await fs.mkdir(path.join(release,'public_html/assets'),{recursive:true});
+await fs.mkdir(path.join(release,'fatya/app/Services'),{recursive:true});
+await fs.writeFile(path.join(release,'public_html',mainPath),main);
+await fs.writeFile(path.join(release,'public_html/assets',newName),dashboard);
+await fs.writeFile(path.join(release,'public_html/sw.js'),sw);
+await fs.copyFile('backend/app/Services/CompanyCatalogDisplay.php',path.join(release,'fatya/app/Services/CompanyCatalogDisplay.php'));
+await fs.writeFile(path.join(release,'manifest.json'),JSON.stringify({mainPath,newName,mainHash:hash(main),dashboardHash:hash(dashboard)},null,2));
+console.log(JSON.stringify({release,newName},null,2));
