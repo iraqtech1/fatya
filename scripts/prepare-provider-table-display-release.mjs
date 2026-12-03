@@ -3,13 +3,13 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),vr=createRequire(require.resolve('vue/package.json')),{parse}=vr('@babel/parser');
-const release=path.resolve('../provider-table-display-20261203');
+const release=path.resolve(process.argv[2]||'../provider-table-display-20261203');
 const hash=(value,kind='sha256')=>createHash(kind).update(value).digest('hex');
 async function live(name){const response=await fetch('https://fatyh.net/'+name,{cache:'no-store'});if(!response.ok)throw Error(name+': '+response.status);return response.text();}
 const html=await live(''),mainPath=html.match(/src="([^" ]+\.js)"/)[1].replace(/^\//,'');
 let main=await live(mainPath);const oldName=main.match(/Dashboard-owner-navigation-[a-f0-9]+\.js/)[0];let dashboard=await live('assets/'+oldName);
 const targets=[];
-function visit(node){if(!node||typeof node!=='object')return;if(node.type==='ObjectProperty'&&node.key?.name==='template'){const value=node.value.type==='StringLiteral'?node.value.value:node.value.type==='TemplateLiteral'&&node.value.expressions.length===0?node.value.quasis[0].value.cooked:'';if(value.includes('providercatalogtable-1'))targets.push(node.value);}for(const value of Object.values(node)){if(Array.isArray(value))value.forEach(visit);else if(value&&typeof value==='object')visit(value);}}
+function visit(node){if(!node||typeof node!=='object')return;if(node.type==='ObjectProperty'&&node.key?.name==='template'){const value=node.value.type==='StringLiteral'?node.value.value:node.value.type==='TemplateLiteral'&&node.value.expressions.length===0?node.value.quasis[0].value.cooked:'';if(value.includes('aria-label="جدول فئات وباقات المجهّز"'))targets.push(node.value);}for(const value of Object.values(node)){if(Array.isArray(value))value.forEach(visit);else if(value&&typeof value==='object')visit(value);}}
 visit(parse(dashboard,{sourceType:'module'}));if(targets.length!==1)throw Error('Inspect the current provider table template');
 const template=(await fs.readFile('src/ProviderCatalogTable.js','utf8')).match(/template:`([\s\S]*?)`/)[1];
 if(template.includes('type="checkbox"')||template.includes('PagedList'))throw Error('Selection or pagination still present');
